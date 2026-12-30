@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+:root {
+  --moss: #143828;
+  --leaf: #2f7a4a;
+  --gold: #e0b422;
+  --cream: #f4efe2;
+  --ink: #13241b;
+  --weed: #7d8a6e;
+  --card: #fbf7ee;
+  --background: #f4efe2;
+  --foreground: #13241b;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-moss: var(--moss);
+  --color-leaf: var(--leaf);
+  --color-gold: var(--gold);
+  --color-cream: var(--cream);
+  --color-ink: var(--ink);
+  --color-weed: var(--weed);
+  --color-card: var(--card);
+  --font-sans: var(--font-body);
+  --font-display: var(--font-display);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background:
+    radial-gradient(1200px 600px at 50% -10%, #1d5a3c 0%, transparent 55%),
+    var(--cream);
+  color: var(--ink);
+  font-family: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+}
+
+input,
+button,
+textarea {
+  font: inherit;
+}
+
+a {
+  color: inherit;
+}
