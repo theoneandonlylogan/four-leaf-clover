@@ -2,7 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { lockAnswerAction, suggestAnswersAction } from "@/app/actions/play";
+import {
+  closestCorrectionAction,
+  lockAnswerAction,
+} from "@/app/actions/play";
 import { CloverMark } from "./CloverMark";
 import type { LockedDraft, PublicQuestion } from "@/lib/types";
 
@@ -20,8 +23,7 @@ export function PlayForm({
   const router = useRouter();
   const [drafts, setDrafts] = useState(initialDrafts);
   const [text, setText] = useState("");
-  const [suggestions, setSuggestions] = useState<string[]>([]);
-  const [confirm, setConfirm] = useState<string[] | null>(null);
+  const [correction, setCorrection] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [justLocked, setJustLocked] = useState<LockedDraft | null>(null);
   const [pending, startTransition] = useTransition();
@@ -32,31 +34,37 @@ export function PlayForm({
 
   useEffect(() => {
     if (!current || justLocked) {
-      setSuggestions([]);
+      setCorrection(null);
       return;
     }
     const query = text.trim();
-    if (query.length < 2) {
-      setSuggestions([]);
+    const seq = ++suggestSeq.current;
+    if (query.length < 4) {
+      setCorrection(null);
       return;
     }
-    const seq = ++suggestSeq.current;
     const timer = setTimeout(() => {
-      void suggestAnswersAction(date, current.position, query).then((names) => {
-        if (seq === suggestSeq.current) setSuggestions(names);
-      });
+      void closestCorrectionAction(date, current.position, query).then(
+        (name) => {
+          if (seq === suggestSeq.current) setCorrection(name);
+        },
+      );
     }, 160);
     return () => clearTimeout(timer);
   }, [text, current, date, justLocked]);
 
-  function lock(answer = text) {
+  function lock(answer: string, skipCorrection = false) {
     if (!current || pending) return;
     setError(null);
     startTransition(async () => {
-      const result = await lockAnswerAction(date, current.position, answer);
+      const result = await lockAnswerAction(
+        date,
+        current.position,
+        answer,
+        skipCorrection,
+      );
       if (result.ok) {
-        setConfirm(null);
-        setSuggestions([]);
+        setCorrection(null);
         setText("");
         setJustLocked(result.draft);
         setDrafts((prev) =>
@@ -66,8 +74,8 @@ export function PlayForm({
         );
         return;
       }
-      if ("confirm" in result && result.confirm) {
-        setConfirm(result.confirm.map((item) => item.name));
+      if ("correction" in result && result.correction) {
+        setCorrection(result.correction);
         return;
       }
       if ("error" in result) setError(result.error);
@@ -76,7 +84,7 @@ export function PlayForm({
 
   function continueNext() {
     setJustLocked(null);
-    setConfirm(null);
+    setCorrection(null);
     setText("");
     if (drafts.length >= 4) router.refresh();
   }
@@ -147,12 +155,12 @@ export function PlayForm({
             value={text}
             onChange={(event) => {
               setText(event.target.value);
-              setConfirm(null);
+              setCorrection(null);
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
-                lock();
+                lock(text);
               }
             }}
             className="mt-3 w-full rounded-2xl border border-moss/10 bg-white px-4 py-3"
@@ -163,40 +171,20 @@ export function PlayForm({
             spellCheck={false}
             enterKeyHint="done"
           />
-          {suggestions.length ? (
-            <ul className="mt-2 overflow-hidden rounded-2xl bg-white">
-              {suggestions.map((name) => (
-                <li key={name}>
-                  <button
-                    type="button"
-                    className="w-full px-4 py-2.5 text-left text-sm text-moss hover:bg-cream"
-                    onClick={() => {
-                      setText(name);
-                      setSuggestions([]);
-                      lock(name);
-                    }}
-                  >
-                    {name}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {confirm?.length ? (
-            <div className="mt-3">
-              <p className="text-sm font-medium text-moss">Did you mean…</p>
-              <div className="mt-2 grid gap-2">
-                {confirm.map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    className="rounded-2xl bg-cream px-4 py-2 text-left text-sm"
-                    onClick={() => lock(name)}
-                  >
-                    {name}
-                  </button>
-                ))}
-              </div>
+          {correction ? (
+            <div className="mt-3 rounded-2xl bg-cream px-4 py-3">
+              <p className="text-sm text-moss">
+                Did you mean{" "}
+                <span className="font-medium">{correction}</span>?
+              </p>
+              <button
+                type="button"
+                onClick={() => lock(correction)}
+                disabled={pending}
+                className="mt-2 w-full rounded-full bg-moss px-4 py-2.5 text-sm text-cream disabled:opacity-60"
+              >
+                Use {correction}
+              </button>
             </div>
           ) : null}
           {error ? (
@@ -204,14 +192,25 @@ export function PlayForm({
               {error}
             </p>
           ) : null}
-          <button
-            type="button"
-            onClick={() => lock()}
-            disabled={pending || !text.trim()}
-            className="mt-4 w-full rounded-full bg-moss px-5 py-3.5 text-cream disabled:opacity-60"
-          >
-            {pending ? "Locking…" : "Lock answer"}
-          </button>
+          {correction ? (
+            <button
+              type="button"
+              onClick={() => lock(text, true)}
+              disabled={pending || !text.trim()}
+              className="mt-3 w-full rounded-full border border-moss/20 bg-white px-5 py-3 text-moss disabled:opacity-60"
+            >
+              Lock as typed
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => lock(text)}
+              disabled={pending || !text.trim()}
+              className="mt-4 w-full rounded-full bg-moss px-5 py-3.5 text-cream disabled:opacity-60"
+            >
+              {pending ? "Locking…" : "Lock answer"}
+            </button>
+          )}
         </section>
       ) : (
         <p className="text-center text-sm text-leaf">Loading recap…</p>

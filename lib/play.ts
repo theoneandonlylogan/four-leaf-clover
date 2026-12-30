@@ -5,7 +5,7 @@ import { normalizeAnswer } from "./normalize";
 import { getOrFetchEntity } from "./pageviews";
 import { scoreAnswer, type CloverLabel } from "./scoring";
 import type { User } from "./auth";
-import { suggestForQuestion } from "./suggest";
+import { closestForQuestion } from "./suggest";
 import type {
   AnswerRecap,
   CalendarDay,
@@ -455,19 +455,19 @@ export async function getPlayState(
   };
 }
 
-export async function suggestAnswers(input: {
+export async function closestCorrection(input: {
   userId: string;
   date: string;
   position: number;
   query: string;
-}): Promise<string[]> {
+}): Promise<string | null> {
   const puzzle = await getPuzzleByDate(input.date);
-  if (!puzzle) return [];
+  if (!puzzle) return null;
   const question = puzzle.questions.find((item) => item.position === input.position);
-  if (!question) return [];
+  if (!question) return null;
   const existing = await getSubmission(input.userId, puzzle.id);
-  if (existing) return [];
-  return suggestForQuestion(question, input.query);
+  if (existing) return null;
+  return closestForQuestion(question, input.query);
 }
 
 export async function lockAnswer(input: {
@@ -476,10 +476,11 @@ export async function lockAnswer(input: {
   position: number;
   text: string;
   lockedTitle?: string;
+  skipCorrection?: boolean;
 }): Promise<
   | { ok: true; draft: LockedDraft; recap: PublicRecap | null }
   | { ok: false; error: string }
-  | { ok: false; confirm: { name: string }[] }
+  | { ok: false; correction: string }
 > {
   const today = todayET();
   if (compareIso(input.date, today) > 0) {
@@ -541,11 +542,12 @@ export async function lockAnswer(input: {
     );
     if (picked) {
       result = await judgeAnswer(question, input.text, picked.wikipediaTitle);
-    } else {
-      return {
-        ok: false,
-        confirm: result.candidates.map((candidate) => ({ name: candidate.name })),
-      };
+    }
+  }
+  if (!result.valid && !input.skipCorrection && !input.lockedTitle) {
+    const correction = closestForQuestion(question, input.text);
+    if (correction) {
+      return { ok: false, correction };
     }
   }
 
