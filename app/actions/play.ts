@@ -1,7 +1,7 @@
 "use server";
 
 import { requireUser } from "@/lib/auth";
-import { closestCorrection, lockAnswer } from "@/lib/play";
+import { lockAnswer } from "@/lib/play";
 import type { LockedDraft, PublicRecap } from "@/lib/types";
 
 export type LockState =
@@ -17,18 +17,4 @@ export async function lockAnswerAction(
 ): Promise<LockState> {
   const user = await requireUser();
   return lockAnswer({ user, date, position, text, skipCorrection });
-}
-
-export async function closestCorrectionAction(
-  date: string,
-  position: number,
-  query: string,
-): Promise<string | null> {
-  const user = await requireUser();
-  return closestCorrection({
-    userId: user.id,
-    date,
-    position,
-    query,
-  });
 }

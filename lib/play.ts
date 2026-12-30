@@ -455,21 +455,6 @@ export async function getPlayState(
   };
 }
 
-export async function closestCorrection(input: {
-  userId: string;
-  date: string;
-  position: number;
-  query: string;
-}): Promise<string | null> {
-  const puzzle = await getPuzzleByDate(input.date);
-  if (!puzzle) return null;
-  const question = puzzle.questions.find((item) => item.position === input.position);
-  if (!question) return null;
-  const existing = await getSubmission(input.userId, puzzle.id);
-  if (existing) return null;
-  return closestForQuestion(question, input.query);
-}
-
 export async function lockAnswer(input: {
   user: User;
   date: string;

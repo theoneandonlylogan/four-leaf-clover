@@ -1,11 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
-import {
-  closestCorrectionAction,
-  lockAnswerAction,
-} from "@/app/actions/play";
+import { useState, useTransition } from "react";
+import { lockAnswerAction } from "@/app/actions/play";
 import { CloverMark } from "./CloverMark";
 import type { LockedDraft, PublicQuestion } from "@/lib/types";
 
@@ -27,31 +24,9 @@ export function PlayForm({
   const [error, setError] = useState<string | null>(null);
   const [justLocked, setJustLocked] = useState<LockedDraft | null>(null);
   const [pending, startTransition] = useTransition();
-  const suggestSeq = useRef(0);
 
   const current = questions[drafts.length];
   const done = drafts.length >= 4;
-
-  useEffect(() => {
-    if (!current || justLocked) {
-      setCorrection(null);
-      return;
-    }
-    const query = text.trim();
-    const seq = ++suggestSeq.current;
-    if (query.length < 4) {
-      setCorrection(null);
-      return;
-    }
-    const timer = setTimeout(() => {
-      void closestCorrectionAction(date, current.position, query).then(
-        (name) => {
-          if (seq === suggestSeq.current) setCorrection(name);
-        },
-      );
-    }, 160);
-    return () => clearTimeout(timer);
-  }, [text, current, date, justLocked]);
 
   function lock(answer: string, skipCorrection = false) {
     if (!current || pending) return;
@@ -170,46 +145,47 @@ export function PlayForm({
             autoCorrect="off"
             spellCheck={false}
             enterKeyHint="done"
+            disabled={pending}
           />
           {correction ? (
             <div className="mt-3 rounded-2xl bg-cream px-4 py-3">
               <p className="text-sm text-moss">
-                Did you mean{" "}
+                Close match. Lock in{" "}
                 <span className="font-medium">{correction}</span>?
               </p>
               <button
                 type="button"
                 onClick={() => lock(correction)}
                 disabled={pending}
-                className="mt-2 w-full rounded-full bg-moss px-4 py-2.5 text-sm text-cream disabled:opacity-60"
+                className="mt-3 w-full rounded-full bg-moss px-4 py-3 text-cream disabled:opacity-60"
               >
-                Use {correction}
+                {pending ? "Locking…" : `Lock in ${correction}`}
+              </button>
+              <button
+                type="button"
+                onClick={() => lock(text, true)}
+                disabled={pending || !text.trim()}
+                className="mt-2 w-full rounded-full border border-moss/20 bg-white px-4 py-2.5 text-sm text-moss disabled:opacity-60"
+              >
+                Keep {text.trim()}
               </button>
             </div>
-          ) : null}
-          {error ? (
-            <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">
-              {error}
-            </p>
-          ) : null}
-          {correction ? (
-            <button
-              type="button"
-              onClick={() => lock(text, true)}
-              disabled={pending || !text.trim()}
-              className="mt-3 w-full rounded-full border border-moss/20 bg-white px-5 py-3 text-moss disabled:opacity-60"
-            >
-              Lock as typed
-            </button>
           ) : (
-            <button
-              type="button"
-              onClick={() => lock(text)}
-              disabled={pending || !text.trim()}
-              className="mt-4 w-full rounded-full bg-moss px-5 py-3.5 text-cream disabled:opacity-60"
-            >
-              {pending ? "Locking…" : "Lock answer"}
-            </button>
+            <>
+              {error ? (
+                <p className="mt-3 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-800">
+                  {error}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => lock(text)}
+                disabled={pending || !text.trim()}
+                className="mt-4 w-full rounded-full bg-moss px-5 py-3.5 text-cream disabled:opacity-60"
+              >
+                {pending ? "Locking…" : "Lock answer"}
+              </button>
+            </>
           )}
         </section>
       ) : (
