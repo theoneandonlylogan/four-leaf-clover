@@ -7,7 +7,7 @@ import { RecapView } from "@/components/RecapView";
 import { CloverMark } from "@/components/CloverMark";
 import { getCurrentUser } from "@/lib/auth";
 import { formatPretty, todayET } from "@/lib/dates";
-import { getPuzzleByDate, getSubmission, liveStreak } from "@/lib/play";
+import { getPlayState, liveStreak } from "@/lib/play";
 
 export const instant = false;
 export const maxDuration = 60;
@@ -26,21 +26,25 @@ async function Home() {
   if (!user) return <Landing />;
 
   const today = todayET();
-  const puzzle = await getPuzzleByDate(today);
-  const recap = puzzle ? await getSubmission(user.id, puzzle.id) : null;
+  const play = await getPlayState(user.id, today);
   const streak = liveStreak(user, today);
 
   return (
     <AppFrame signedIn streak={streak}>
       <p className="mb-4 text-sm text-leaf">{formatPretty(today)} · Eastern</p>
-      {!puzzle ? (
+      {!play ? (
         <p className="rounded-3xl bg-card p-5">
           No puzzle is seeded for today yet.
         </p>
-      ) : recap ? (
-        <RecapView recap={recap} liveStreak={streak} />
+      ) : play.recap ? (
+        <RecapView recap={play.recap} liveStreak={streak} />
       ) : (
-        <PlayForm date={today} questions={puzzle.questions} catchUp={false} />
+        <PlayForm
+          date={today}
+          questions={play.questions}
+          initialDrafts={play.drafts}
+          catchUp={false}
+        />
       )}
     </AppFrame>
   );

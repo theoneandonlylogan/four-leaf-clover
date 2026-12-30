@@ -17,6 +17,13 @@ export type PuzzleBundle = {
   questions: PuzzleQuestion[];
 };
 
+export type PublicQuestion = {
+  id: string;
+  position: number;
+  prompt: string;
+  category: string;
+};
+
 export type AnswerRecap = {
   questionId: string;
   position: number;
@@ -32,6 +39,15 @@ export type AnswerRecap = {
   cloverLabel: CloverLabel;
 };
 
+export type PublicAnswer = {
+  questionId: string;
+  position: number;
+  prompt: string;
+  category: string;
+  points: number;
+  cloverLabel: CloverLabel;
+};
+
 export type SubmissionRecap = {
   id: string;
   date: string;
@@ -40,6 +56,22 @@ export type SubmissionRecap = {
   countsForStreak: boolean;
   shareId: string;
   answers: AnswerRecap[];
+};
+
+export type PublicRecap = {
+  date: string;
+  totalPoints: number;
+  streakAtSubmit: number;
+  countsForStreak: boolean;
+  shareId: string;
+  answers: PublicAnswer[];
+};
+
+export type LockedDraft = {
+  questionId: string;
+  position: number;
+  points: number;
+  cloverLabel: CloverLabel;
 };
 
 export type ConfirmNeed = {

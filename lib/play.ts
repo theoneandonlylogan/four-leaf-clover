@@ -5,10 +5,14 @@ import { normalizeAnswer } from "./normalize";
 import { getOrFetchEntity } from "./pageviews";
 import { scoreAnswer, type CloverLabel } from "./scoring";
 import type { User } from "./auth";
+import { suggestForQuestion } from "./suggest";
 import type {
   AnswerRecap,
   CalendarDay,
   ConfirmNeed,
+  LockedDraft,
+  PublicQuestion,
+  PublicRecap,
   PuzzleBundle,
   PuzzleQuestion,
   SubmissionRecap,
@@ -18,6 +22,9 @@ export type {
   AnswerRecap,
   CalendarDay,
   ConfirmNeed,
+  LockedDraft,
+  PublicQuestion,
+  PublicRecap,
   PuzzleBundle,
   PuzzleQuestion,
   SubmissionRecap,
@@ -375,4 +382,319 @@ export async function earliestPuzzleDate(): Promise<string | null> {
     )
   )[0];
   return row ? row.puzzle_date.slice(0, 10) : null;
+}
+
+export function toPublicRecap(recap: SubmissionRecap): PublicRecap {
+  return {
+    date: recap.date,
+    totalPoints: recap.totalPoints,
+    streakAtSubmit: recap.streakAtSubmit,
+    countsForStreak: recap.countsForStreak,
+    shareId: recap.shareId,
+    answers: recap.answers.map((answer) => ({
+      questionId: answer.questionId,
+      position: answer.position,
+      prompt: answer.prompt,
+      category: answer.category,
+      points: answer.points,
+      cloverLabel: answer.cloverLabel,
+    })),
+  };
+}
+
+function toPublicQuestion(question: PuzzleQuestion): PublicQuestion {
+  return {
+    id: question.id,
+    position: question.position,
+    prompt: question.prompt,
+    category: question.category,
+  };
+}
+
+type DraftRow = {
+  question_id: string;
+  position: number;
+  points: number;
+  clover_label: CloverLabel;
+};
+
+export async function getPlayState(
+  userId: string,
+  date: string,
+): Promise<{
+  questions: PublicQuestion[];
+  drafts: LockedDraft[];
+  recap: PublicRecap | null;
+} | null> {
+  const puzzle = await getPuzzleByDate(date);
+  if (!puzzle) return null;
+  const recap = await getSubmission(userId, puzzle.id);
+  if (recap) {
+    return {
+      questions: puzzle.questions.map(toPublicQuestion),
+      drafts: [],
+      recap: toPublicRecap(recap),
+    };
+  }
+  const drafts = await sql<DraftRow>(
+    `select question_id, position, points, clover_label
+     from play_drafts
+     where user_id = $1 and puzzle_id = $2
+     order by position`,
+    [userId, puzzle.id],
+  );
+  return {
+    questions: puzzle.questions.map(toPublicQuestion),
+    drafts: drafts.map((row) => ({
+      questionId: row.question_id,
+      position: row.position,
+      points: row.points,
+      cloverLabel: row.clover_label,
+    })),
+    recap: null,
+  };
+}
+
+export async function suggestAnswers(input: {
+  userId: string;
+  date: string;
+  position: number;
+  query: string;
+}): Promise<string[]> {
+  const puzzle = await getPuzzleByDate(input.date);
+  if (!puzzle) return [];
+  const question = puzzle.questions.find((item) => item.position === input.position);
+  if (!question) return [];
+  const existing = await getSubmission(input.userId, puzzle.id);
+  if (existing) return [];
+  return suggestForQuestion(question, input.query);
+}
+
+export async function lockAnswer(input: {
+  user: User;
+  date: string;
+  position: number;
+  text: string;
+  lockedTitle?: string;
+}): Promise<
+  | { ok: true; draft: LockedDraft; recap: PublicRecap | null }
+  | { ok: false; error: string }
+  | { ok: false; confirm: { name: string }[] }
+> {
+  const today = todayET();
+  if (compareIso(input.date, today) > 0) {
+    return { ok: false, error: "That day is not open yet." };
+  }
+  const puzzle = await getPuzzleByDate(input.date);
+  if (!puzzle) return { ok: false, error: "No puzzle for that date." };
+
+  const finished = await getSubmission(input.user.id, puzzle.id);
+  if (finished) {
+    const last = finished.answers[finished.answers.length - 1];
+    return {
+      ok: true,
+      draft: {
+        questionId: last.questionId,
+        position: last.position,
+        points: last.points,
+        cloverLabel: last.cloverLabel,
+      },
+      recap: toPublicRecap(finished),
+    };
+  }
+
+  const question = puzzle.questions.find((item) => item.position === input.position);
+  if (!question) return { ok: false, error: "No such question." };
+
+  const drafts = await sql<DraftRow>(
+    `select question_id, position, points, clover_label
+     from play_drafts
+     where user_id = $1 and puzzle_id = $2
+     order by position`,
+    [input.user.id, puzzle.id],
+  );
+  const already = drafts.find((row) => row.position === input.position);
+  if (already) {
+    return {
+      ok: true,
+      draft: {
+        questionId: already.question_id,
+        position: already.position,
+        points: already.points,
+        cloverLabel: already.clover_label,
+      },
+      recap: null,
+    };
+  }
+  const expected = drafts.length + 1;
+  if (input.position !== expected) {
+    return { ok: false, error: "Lock the previous question first." };
+  }
+
+  let result = await judgeAnswer(question, input.text, input.lockedTitle);
+  if (result.needsConfirm && result.candidates?.length) {
+    const picked = result.candidates.find(
+      (candidate) =>
+        normalizeAnswer(candidate.name) === normalizeAnswer(input.text) ||
+        normalizeAnswer(candidate.wikipediaTitle) ===
+          normalizeAnswer(input.lockedTitle ?? ""),
+    );
+    if (picked) {
+      result = await judgeAnswer(question, input.text, picked.wikipediaTitle);
+    } else {
+      return {
+        ok: false,
+        confirm: result.candidates.map((candidate) => ({ name: candidate.name })),
+      };
+    }
+  }
+
+  let frequency: number | null = null;
+  let entityId: string | null = null;
+  let canonical = result.canonicalName;
+  let title = result.wikipediaTitle;
+  if (result.valid && title) {
+    const entity = await getOrFetchEntity({
+      wikipediaTitle: title,
+      canonicalName: canonical ?? title,
+      category: question.category,
+    });
+    entityId = entity.id;
+    frequency = entity.frequency;
+    canonical = entity.canonical_name;
+    title = entity.wikipedia_title;
+  }
+  const scored = scoreAnswer(result.valid, frequency);
+  await sql(
+    `insert into play_drafts
+      (user_id, puzzle_id, question_id, position, raw_text, normalized_text, valid,
+       invalid_reason, canonical_name, wikipedia_title, entity_id, frequency,
+       frequency_source, points, clover_label)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+    [
+      input.user.id,
+      puzzle.id,
+      question.id,
+      question.position,
+      input.text,
+      normalizeAnswer(input.text),
+      result.valid,
+      result.valid ? null : result.reason,
+      canonical,
+      title,
+      entityId,
+      frequency,
+      frequency == null ? null : "wikimedia.pageviews.monthly",
+      scored.points,
+      scored.clover,
+    ],
+  );
+
+  const draft: LockedDraft = {
+    questionId: question.id,
+    position: question.position,
+    points: scored.points,
+    cloverLabel: scored.clover,
+  };
+
+  if (drafts.length + 1 < 4) {
+    return { ok: true, draft, recap: null };
+  }
+  const recap = await finalizeDrafts(input.user, puzzle, today);
+  return { ok: true, draft, recap };
+}
+
+async function finalizeDrafts(
+  user: User,
+  puzzle: PuzzleBundle,
+  today: string,
+): Promise<PublicRecap | null> {
+  const rows = await sql<{
+    question_id: string;
+    position: number;
+    raw_text: string;
+    normalized_text: string;
+    valid: boolean | string;
+    invalid_reason: string | null;
+    canonical_name: string | null;
+    wikipedia_title: string | null;
+    entity_id: string | null;
+    frequency: string | number | null;
+    frequency_source: string | null;
+    points: number;
+    clover_label: CloverLabel;
+  }>(
+    `select * from play_drafts
+     where user_id = $1 and puzzle_id = $2
+     order by position`,
+    [user.id, puzzle.id],
+  );
+  if (rows.length !== 4) return null;
+
+  const total = rows.reduce((sum, row) => sum + row.points, 0);
+  const countsForStreak = puzzle.date === today;
+  let streakAtSubmit = liveStreak(user, today);
+  if (countsForStreak) {
+    if (user.lastStreakDate === yesterdayET()) {
+      streakAtSubmit = user.streak + 1;
+    } else if (user.lastStreakDate === today) {
+      streakAtSubmit = user.streak;
+    } else {
+      streakAtSubmit = 1;
+    }
+    await sql(
+      "update users set streak = $2, last_streak_date = $3 where id = $1",
+      [user.id, streakAtSubmit, today],
+    );
+  }
+
+  const submissionId = crypto.randomUUID();
+  const shareId = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  await sql(
+    `insert into submissions
+      (id, user_id, puzzle_id, puzzle_date, total_points, streak_at_submit, counts_for_streak, share_id)
+     values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+    [
+      submissionId,
+      user.id,
+      puzzle.id,
+      puzzle.date,
+      total,
+      streakAtSubmit,
+      countsForStreak,
+      shareId,
+    ],
+  );
+  for (const row of rows) {
+    await sql(
+      `insert into answers
+        (id, submission_id, question_id, position, raw_text, normalized_text, valid,
+         invalid_reason, canonical_name, wikipedia_title, entity_id, frequency,
+         frequency_source, points, clover_label)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+      [
+        crypto.randomUUID(),
+        submissionId,
+        row.question_id,
+        row.position,
+        row.raw_text,
+        row.normalized_text,
+        asBool(row.valid),
+        row.invalid_reason,
+        row.canonical_name,
+        row.wikipedia_title,
+        row.entity_id,
+        row.frequency,
+        row.frequency_source,
+        row.points,
+        row.clover_label,
+      ],
+    );
+  }
+  await sql("delete from play_drafts where user_id = $1 and puzzle_id = $2", [
+    user.id,
+    puzzle.id,
+  ]);
+  const recap = await getSubmission(user.id, puzzle.id);
+  return recap ? toPublicRecap(recap) : null;
 }

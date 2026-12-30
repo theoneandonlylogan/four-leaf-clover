@@ -1,20 +1,33 @@
 "use server";
 
 import { requireUser } from "@/lib/auth";
-import { submitPlay } from "@/lib/play";
-import type { ConfirmNeed, SubmissionRecap } from "@/lib/types";
+import { lockAnswer, suggestAnswers } from "@/lib/play";
+import type { LockedDraft, PublicRecap } from "@/lib/types";
 
-export type PlayActionState =
-  | { ok: true; recap: SubmissionRecap }
+export type LockState =
+  | { ok: true; draft: LockedDraft; recap: PublicRecap | null }
   | { ok: false; error: string }
-  | { ok: false; confirm: ConfirmNeed[] }
-  | null;
+  | { ok: false; confirm: { name: string }[] };
 
-export async function submitPlayAction(
+export async function lockAnswerAction(
   date: string,
-  answers: string[],
-  lockedTitles: (string | null)[],
-): Promise<PlayActionState> {
+  position: number,
+  text: string,
+): Promise<LockState> {
   const user = await requireUser();
-  return submitPlay({ user, date, answers, lockedTitles });
+  return lockAnswer({ user, date, position, text });
+}
+
+export async function suggestAnswersAction(
+  date: string,
+  position: number,
+  query: string,
+): Promise<string[]> {
+  const user = await requireUser();
+  return suggestAnswers({
+    userId: user.id,
+    date,
+    position,
+    query,
+  });
 }

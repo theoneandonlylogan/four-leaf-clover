@@ -5,7 +5,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AppFrame, ShellSkeleton } from "@/components/AppFrame";
 import { ShareCard } from "@/components/ShareCard";
-import { getShare } from "@/lib/play";
+import { getShare, toPublicRecap } from "@/lib/play";
 
 export const instant = false;
 
@@ -45,10 +45,11 @@ async function ShareInner({
   const { shareId } = await params;
   const recap = await getShare(shareId);
   if (!recap) notFound();
+  const publicRecap = toPublicRecap(recap);
 
   return (
     <AppFrame>
-      <ShareCard recap={recap} />
+      <ShareCard recap={publicRecap} />
       <p className="mt-4 text-center text-sm text-weed">
         Answers stay hidden. Play your own four blanks.
       </p>

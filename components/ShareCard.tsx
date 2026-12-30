@@ -1,8 +1,8 @@
-import type { SubmissionRecap } from "@/lib/types";
+import type { PublicRecap } from "@/lib/types";
 import { formatShort } from "@/lib/dates";
 import { CloverMark } from "./CloverMark";
 
-export function ShareCard({ recap }: { recap: SubmissionRecap }) {
+export function ShareCard({ recap }: { recap: PublicRecap }) {
   return (
     <div className="overflow-hidden rounded-3xl bg-moss p-5 text-cream">
       <p className="text-[11px] tracking-[0.2em] uppercase opacity-80">

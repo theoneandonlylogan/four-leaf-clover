@@ -6,7 +6,7 @@ import { PlayForm } from "@/components/PlayForm";
 import { RecapView } from "@/components/RecapView";
 import { requireUser } from "@/lib/auth";
 import { compareIso, formatPretty, todayET } from "@/lib/dates";
-import { getPuzzleByDate, getSubmission, liveStreak } from "@/lib/play";
+import { getPlayState, liveStreak } from "@/lib/play";
 
 export const instant = false;
 export const maxDuration = 60;
@@ -34,20 +34,20 @@ async function DayInner({
   const user = await requireUser();
   const today = todayET();
   if (compareIso(date, today) > 0) notFound();
-  const puzzle = await getPuzzleByDate(date);
-  if (!puzzle) notFound();
-  const recap = await getSubmission(user.id, puzzle.id);
+  const play = await getPlayState(user.id, date);
+  if (!play) notFound();
   const streak = liveStreak(user, today);
 
   return (
     <AppFrame signedIn streak={streak}>
       <p className="mb-4 text-sm text-leaf">{formatPretty(date)} · Eastern</p>
-      {recap ? (
-        <RecapView recap={recap} liveStreak={streak} />
+      {play.recap ? (
+        <RecapView recap={play.recap} liveStreak={streak} />
       ) : (
         <PlayForm
           date={date}
-          questions={puzzle.questions}
+          questions={play.questions}
+          initialDrafts={play.drafts}
           catchUp={date !== today}
         />
       )}

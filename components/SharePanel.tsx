@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { SubmissionRecap } from "@/lib/types";
+import type { PublicRecap } from "@/lib/types";
 import { ShareCard } from "./ShareCard";
 
 export function SharePanel({
   recap,
   onClose,
 }: {
-  recap: SubmissionRecap;
+  recap: PublicRecap;
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import type { SubmissionRecap } from "@/lib/types";
+import type { PublicRecap } from "@/lib/types";
 import { formatPretty } from "@/lib/dates";
 import { CloverMark } from "./CloverMark";
 import { SharePanel } from "./SharePanel";
@@ -11,7 +11,7 @@ export function RecapView({
   recap,
   liveStreak,
 }: {
-  recap: SubmissionRecap;
+  recap: PublicRecap;
   liveStreak: number;
 }) {
   const [open, setOpen] = useState(false);
@@ -47,28 +47,13 @@ export function RecapView({
               <p className="mt-1 text-sm text-weed">{answer.prompt}</p>
             </div>
             <div className="text-right">
-              <CloverMark label={answer.cloverLabel} size={40} muted={!answer.valid} />
+              <CloverMark label={answer.cloverLabel} size={40} />
               <p className="text-xs font-medium text-moss">{answer.cloverLabel}</p>
             </div>
           </div>
           <p className="mt-3 font-[family-name:var(--font-display)] text-2xl text-moss">
             {answer.points} pts
           </p>
-          <p className="text-sm">
-            You wrote <span className="font-medium">{answer.rawText || "—"}</span>
-          </p>
-          {answer.valid ? (
-            <p className="text-sm text-leaf">
-              Matched {answer.canonicalName}
-              {answer.frequency != null
-                ? ` · ${answer.frequency.toLocaleString()} monthly pageviews`
-                : null}
-            </p>
-          ) : (
-            <p className="text-sm text-red-800">
-              Invalid: {answer.invalidReason ?? "not accepted"}
-            </p>
-          )}
         </article>
       ))}
 
